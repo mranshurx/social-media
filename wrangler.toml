@@ -1,15 +1,14 @@
-name = "phishlab"
+name = "social-media"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "phishlab"
-database_id = "REPLACE_AFTER_d1_create"
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
 
-[[kv_namespaces]]
-binding = "MEDIA"
-id = "REPLACE_AFTER_kv_namespace_create"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]
 
 [observability]
 enabled = true

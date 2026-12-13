@@ -1,0 +1,15 @@
+name = "phishlab"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "phishlab"
+database_id = "REPLACE_AFTER_d1_create"
+
+[[kv_namespaces]]
+binding = "MEDIA"
+id = "REPLACE_AFTER_kv_namespace_create"
+
+[observability]
+enabled = true

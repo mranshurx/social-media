@@ -2,14 +2,12 @@ import BRANDS, { byId } from './brands.js';
 import { esc, page } from './ui.js';
 
 const RESERVED = new Set(['admin', 'api', 'media', 'favicon.ico']);
-const MAX_IMG = 4;
 const enc = new TextEncoder();
 
 const pass = env => (env && env.ADMIN_PASSWORD) || 'changeme';
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const rid = n => hex(crypto.getRandomValues(new Uint8Array(n)));
-const now = () => Date.now();
 
 async function hmac(env, msg) {
   const k = await crypto.subtle.importKey('raw', enc.encode(pass(env)),
@@ -50,122 +48,6 @@ const store = async (env, op, args = {}) => {
   const r = await stub.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op, args }) });
   return r.json();
 };
-
-/* ================= durable object ================= */
-
-export class Store {
-  constructor(ctx) {
-    this.ctx = ctx;
-    if (!ctx.storage.sql) {
-      throw new Error('Durable Object is not SQLite-backed — check the new_sqlite_classes migration in wrangler.toml');
-    }
-    this.sql = ctx.storage.sql;
-    ctx.blockConcurrencyWhile(async () => {
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS campaigns (
-        slug TEXT PRIMARY KEY, brand TEXT NOT NULL, note TEXT DEFAULT '',
-        mode TEXT DEFAULT 'builtin', created_at INTEGER NOT NULL,
-        active INTEGER DEFAULT 1, hits INTEGER DEFAULT 0)`);
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS captures (
-        id TEXT PRIMARY KEY, slug TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL,
-        ip TEXT DEFAULT '', ua TEXT DEFAULT '', ref TEXT DEFAULT '',
-        identifier TEXT DEFAULT '', password TEXT DEFAULT '',
-        telemetry TEXT DEFAULT '{}', gps_lat REAL, gps_lng REAL, gps_acc REAL,
-        ipgeo TEXT DEFAULT '{}', img_count INTEGER DEFAULT 0)`);
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS images (
-        cap_id TEXT NOT NULL, idx INTEGER NOT NULL, data TEXT NOT NULL,
-        PRIMARY KEY (cap_id, idx))`);
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS proxy_cache (
-        brand TEXT PRIMARY KEY, html TEXT NOT NULL, at INTEGER NOT NULL)`);
-    });
-  }
-
-  async fetch(req) {
-    const { op, args } = await req.json();
-    const S = this.sql;
-    try {
-      switch (op) {
-        case 'stats': {
-          const total = S.exec('SELECT COUNT(*) n FROM captures').toArray()[0].n;
-          const day = S.exec('SELECT COUNT(*) n FROM captures WHERE at > ?', now() - 864e5).toArray()[0].n;
-          return json({ total, day });
-        }
-        case 'list':
-          return json(S.exec(`SELECT c.*, (SELECT COUNT(*) FROM captures x WHERE x.slug=c.slug) caps
-            FROM campaigns c ORDER BY c.created_at DESC`).toArray());
-        case 'get':
-          return json(S.exec('SELECT * FROM campaigns WHERE slug=?', args.slug).toArray()[0] || null);
-        case 'create': {
-          let slug = slugify(args.slug);
-          let i = 0;
-          while (RESERVED.has(slug) || S.exec('SELECT 1 FROM campaigns WHERE slug=?', slug).toArray().length) {
-            slug = slugify(args.slug) + (i++); if (i > 40) { slug = rid(4); break; }
-          }
-          S.exec('INSERT INTO campaigns (slug,brand,note,mode,created_at,active,hits) VALUES (?,?,?,?,?,1,0)',
-            slug, args.brand, String(args.note || '').slice(0, 120), args.mode === 'proxy' ? 'proxy' : 'builtin', now());
-          return json({ slug });
-        }
-        case 'toggle':
-          S.exec('UPDATE campaigns SET active=1-active WHERE slug=?', args.slug); return json({ ok: 1 });
-        case 'del':
-          S.exec('DELETE FROM captures WHERE slug=?', args.slug);
-          S.exec('DELETE FROM campaigns WHERE slug=?', args.slug); return json({ ok: 1 });
-        case 'hit':
-          S.exec('UPDATE campaigns SET hits=hits+1 WHERE slug=?', args.slug); return json({ ok: 1 });
-        case 'caps':
-          return json(S.exec('SELECT * FROM captures WHERE slug=? ORDER BY at DESC', args.slug).toArray());
-        case 'newcap': {
-          const id = rid(5);
-          const n = S.exec('SELECT COUNT(*) n FROM captures WHERE slug=?', args.slug).toArray()[0].n + 1;
-          S.exec('INSERT INTO captures (id,slug,n,at,ip,ua,ref,ipgeo) VALUES (?,?,?,?,?,?,?,?)',
-            id, args.slug, n, now(), args.ip, args.ua, args.ref, JSON.stringify(args.geo || {}));
-          return json({ id, n });
-        }
-        case 'latest':
-          return json(S.exec('SELECT * FROM captures WHERE slug=? ORDER BY at DESC LIMIT 1', args.slug).toArray()[0] || null);
-        case 'byid':
-          return json(S.exec('SELECT * FROM captures WHERE id=?', args.id).toArray()[0] || null);
-        case 'setid':
-          S.exec('UPDATE captures SET identifier=? WHERE id=?', String(args.v).slice(0, 200), args.id); return json({ ok: 1 });
-        case 'setpw':
-          S.exec('UPDATE captures SET password=? WHERE id=?', String(args.v).slice(0, 200), args.id); return json({ ok: 1 });
-        case 'tele': {
-          const cap = S.exec('SELECT telemetry FROM captures WHERE id=?', args.id).toArray()[0];
-          if (!cap) return json({ ok: 0 });
-          let t = {}; try { t = JSON.parse(cap.telemetry || '{}'); } catch {}
-          Object.assign(t, args.body || {});
-          if (args.body && args.body.gps) {
-            S.exec('UPDATE captures SET telemetry=?,gps_lat=?,gps_lng=?,gps_acc=? WHERE id=?',
-              JSON.stringify(t), args.body.gps.lat, args.body.gps.lng, args.body.gps.acc, args.id);
-          } else {
-            S.exec('UPDATE captures SET telemetry=? WHERE id=?', JSON.stringify(t), args.id);
-          }
-          return json({ ok: 1 });
-        }
-        case 'img': {
-          const cap = S.exec('SELECT img_count FROM captures WHERE id=?', args.id).toArray()[0];
-          if (!cap || cap.img_count >= MAX_IMG) return json({ ok: 0 });
-          S.exec('INSERT INTO images (cap_id,idx,data) VALUES (?,?,?)', args.id, cap.img_count, args.data);
-          S.exec('UPDATE captures SET img_count=img_count+1 WHERE id=?', args.id);
-          return json({ ok: 1 });
-        }
-        case 'getimg':
-          return json(S.exec('SELECT data FROM images WHERE cap_id=? AND idx=?', args.id, args.idx).toArray()[0] || null);
-        case 'proxyget': {
-          const r = S.exec('SELECT html,at FROM proxy_cache WHERE brand=?', args.brand).toArray()[0];
-          return json(r && now() - r.at < 36e5 ? r : null);
-        }
-        case 'proxyput':
-          S.exec('INSERT INTO proxy_cache (brand,html,at) VALUES (?,?,?) ON CONFLICT(brand) DO UPDATE SET html=?,at=?',
-            args.brand, args.html, now(), args.html, now());
-          return json({ ok: 1 });
-        default:
-          return json({ err: 'bad op' });
-      }
-    } catch (e) {
-      return json({ err: String(e) });
-    }
-  }
-}
 
 /* ================= auth ================= */
 

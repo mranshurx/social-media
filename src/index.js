@@ -5,7 +5,7 @@ const RESERVED = new Set(['admin', 'api', 'media', 'favicon.ico']);
 const MAX_IMG = 4;
 const enc = new TextEncoder();
 
-const pass = env => env.ADMIN_PASSWORD || 'changeme';
+const pass = env => (env && env.ADMIN_PASSWORD) || 'changeme';
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const rid = n => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -56,6 +56,9 @@ const store = async (env, op, args = {}) => {
 export class Store {
   constructor(ctx) {
     this.ctx = ctx;
+    if (!ctx.storage.sql) {
+      throw new Error('Durable Object is not SQLite-backed — check the new_sqlite_classes migration in wrangler.toml');
+    }
     this.sql = ctx.storage.sql;
     ctx.blockConcurrencyWhile(async () => {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS campaigns (
@@ -367,7 +370,7 @@ function renderBuiltin(b, c, step, capId, prefill, origin) {
 async function renderProxy(b, c, step, capId, prefill, env, origin) {
   if (step === 2) return renderBuiltin(b, c, step, capId, prefill, origin);
 
-  let cached = await store(env, 'proxyget', { brand: b.id });
+  const cached = await store(env, 'proxyget', { brand: b.id });
   let raw = cached && cached.html;
   if (!raw) {
     try {
@@ -467,6 +470,10 @@ export default {
     const origin = url.origin;
 
     try {
+      if (!env || !env.STORE) {
+        return new Response('Binding "STORE" missing. Check wrangler.toml.', { status: 500 });
+      }
+
       if (path === '/') return redir('/admin');
       if (path === '/favicon.ico') return new Response(null, { status: 204 });
 

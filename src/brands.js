@@ -10,7 +10,7 @@ const B = (id, name, domain, redirect, proxy, o) => ({
   pwSub: '', pwLabel: 'Password', footer: '', logo: '', ...o,
 });
 
-export default [
+const BRANDS = [
   B('facebook', 'Facebook', 'facebook.com', 'https://www.facebook.com/login',
     'https://www.facebook.com/login', {
       layout: 'split', width: 396, radius: 8, shadow: '0 2px 4px rgba(0,0,0,.1),0 8px 16px rgba(0,0,0,.1)',
@@ -266,4 +266,5 @@ export default [
     }),
 ];
 
+export default BRANDS;
 export const byId = id => BRANDS.find(b => b.id === id);

@@ -1,6 +1,13 @@
-name = "social-media"
+name = "phishlab"
 main = "src/probe.js"
 compatibility_date = "2025-01-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+ADMIN_PASSWORD = "changeme"
 
 [[durable_objects.bindings]]
 name = "STORE"
@@ -9,6 +16,3 @@ class_name = "Store"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Store"]
-
-[observability]
-enabled = true

@@ -47,7 +47,7 @@ padding:10px 12px;width:100%;outline:none;transition:border .15s,box-shadow .15s
 input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(91,140,255,.16)}
 button{cursor:pointer;border:1px solid var(--line2);background:var(--panel2);border-radius:9px;
 padding:9px 14px;font-weight:600;font-size:13px;transition:.15s}
-button:hover{border-color:#3b4插}
+button:hover{border-color:#3b4453}
 button.go{background:linear-gradient(135deg,var(--acc),var(--acc2));border:0;color:#fff;
 box-shadow:0 6px 18px rgba(91,140,255,.3)}
 button.go:hover{filter:brightness(1.08)}
@@ -93,7 +93,9 @@ font-size:13px;opacity:0;transition:.22s;pointer-events:none}
 <script>
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');
 setTimeout(function(){t.classList.remove('show')},1600)}
-function copy(v){navigator.clipboard.writeText(v).then(function(){toast('Copied')})}
+function copy(v){navigator.clipboard.writeText(v).then(function(){toast('Copied')}).catch(function(){})}
+document.addEventListener('click',function(e){
+var b=e.target.closest('[data-copy]');if(b)copy(b.getAttribute('data-copy'))});
 var s=document.getElementById('q');
 if(s)s.addEventListener('input',function(){var v=s.value.toLowerCase();
 document.querySelectorAll('[data-row]').forEach(function(r){
